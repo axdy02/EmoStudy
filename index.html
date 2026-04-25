@@ -1,0 +1,1671 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>EmoStudy — Emotion-Aware Study Timer</title>
+<meta name="description" content="A Pomodoro study timer that uses your webcam to detect emotional state and adapt your sessions in real time."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+:root {
+  --bg: #0D0D14;
+  --surface: #13131E;
+  --surface2: #1A1A2A;
+  --border: rgba(255,255,255,0.07);
+  --text: #E8E8F0;
+  --text-dim: #6B6B8A;
+  --accent: #7C6AF7;
+  --accent-glow: rgba(124,106,247,0.35);
+  --accent-dim: rgba(124,106,247,0.15);
+  --green: #3DDC97;
+  --yellow: #F5C518;
+  --blue: #4A9EFF;
+  --orange: #FF7A45;
+  --red: #FF4D6D;
+  --grey: #6B6B8A;
+  --radius: 16px;
+  --radius-sm: 8px;
+  --transition: 0.3s cubic-bezier(0.4,0,0.2,1);
+}
+
+[data-theme="forest"] { --accent:#3DDC97; --accent-glow:rgba(61,220,151,0.35); --accent-dim:rgba(61,220,151,0.15); }
+[data-theme="ember"]  { --accent:#FF7A45; --accent-glow:rgba(255,122,69,0.35);  --accent-dim:rgba(255,122,69,0.15);  }
+[data-theme="ocean"]  { --accent:#4A9EFF; --accent-glow:rgba(74,158,255,0.35);  --accent-dim:rgba(74,158,255,0.15);  }
+
+*,*::before,*::after { box-sizing:border-box; margin:0; padding:0; }
+html { font-size:16px; }
+body { background:var(--bg); color:var(--text); font-family:'Outfit',sans-serif; min-height:100vh; overflow-x:hidden; }
+
+/* ── LOADING SCREEN ── */
+#loading-screen {
+  position:fixed; inset:0; background:var(--bg); z-index:9999;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px;
+}
+#loading-screen h2 { font-size:1.5rem; font-weight:600; color:var(--text); }
+#loading-screen p  { color:var(--text-dim); font-size:.9rem; }
+.loading-bar-wrap { width:280px; height:4px; background:var(--surface2); border-radius:9px; overflow:hidden; }
+.loading-bar { height:100%; width:0%; background:linear-gradient(90deg,var(--accent),#a78bfa); border-radius:9px; transition:width .4s ease; }
+.loading-logo { font-size:3rem; }
+
+/* ── ONBOARDING ── */
+#onboarding {
+  position:fixed; inset:0; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px);
+  z-index:8000; display:flex; align-items:center; justify-content:center;
+}
+.onboard-card {
+  background:var(--surface); border:1px solid var(--border); border-radius:24px;
+  padding:48px 40px; max-width:480px; width:90%; text-align:center;
+  animation:slideUp .4s ease;
+}
+.onboard-card h2 { font-size:1.6rem; font-weight:700; margin-bottom:12px; }
+.onboard-card p  { color:var(--text-dim); line-height:1.7; margin-bottom:28px; }
+.onboard-steps { display:flex; gap:8px; justify-content:center; margin-bottom:32px; }
+.onboard-step { width:8px; height:8px; border-radius:50%; background:var(--surface2); transition:var(--transition); }
+.onboard-step.active { width:24px; border-radius:4px; background:var(--accent); }
+.onboard-icon { font-size:3rem; margin-bottom:20px; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:12px 28px; border-radius:12px; border:none; font-family:'Outfit',sans-serif; font-size:.95rem; font-weight:600; cursor:pointer; transition:var(--transition); }
+.btn-primary { background:var(--accent); color:#fff; }
+.btn-primary:hover { filter:brightness(1.15); transform:translateY(-1px); box-shadow:0 8px 24px var(--accent-glow); }
+.btn-ghost  { background:var(--surface2); color:var(--text); }
+.btn-ghost:hover { background:var(--border); }
+.btn-danger { background:rgba(255,77,109,0.15); color:var(--red); border:1px solid rgba(255,77,109,0.3); }
+.btn-danger:hover { background:rgba(255,77,109,0.25); }
+.btn-sm { padding:8px 16px; font-size:.85rem; border-radius:8px; }
+.onboard-duration-row { display:flex; align-items:center; gap:12px; justify-content:center; margin-bottom:24px; }
+.onboard-duration-row label { color:var(--text-dim); font-size:.85rem; }
+.onboard-duration-row input { width:64px; text-align:center; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:8px; font-family:'JetBrains Mono',monospace; font-size:1.1rem; }
+.onboard-btn-row { display:flex; gap:12px; justify-content:center; }
+
+/* ── LAYOUT ── */
+#app { display:none; flex-direction:column; min-height:100vh; }
+#app.visible { display:flex; }
+
+header {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:18px 32px; border-bottom:1px solid var(--border);
+  background:rgba(13,13,20,0.8); backdrop-filter:blur(12px);
+  position:sticky; top:0; z-index:100;
+}
+.header-brand { display:flex; align-items:center; gap:10px; }
+.header-brand span { font-size:1.1rem; font-weight:700; letter-spacing:-.3px; }
+.brand-dot { width:8px; height:8px; border-radius:50%; background:var(--accent); box-shadow:0 0 8px var(--accent); animation:pulse 2s infinite; }
+.header-actions { display:flex; gap:8px; }
+.icon-btn { width:40px; height:40px; border-radius:10px; border:1px solid var(--border); background:var(--surface); color:var(--text-dim); display:flex; align-items:center; justify-content:center; cursor:pointer; transition:var(--transition); font-size:1.1rem; }
+.icon-btn:hover { border-color:var(--accent); color:var(--accent); background:var(--accent-dim); }
+.icon-btn.active { border-color:var(--accent); color:var(--accent); background:var(--accent-dim); }
+
+main { display:grid; grid-template-columns:1fr 340px; gap:0; flex:1; }
+
+/* ── CENTER PANEL ── */
+#center-panel {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:40px 24px; gap:32px;
+}
+
+.mode-tabs { display:flex; gap:4px; background:var(--surface); border-radius:12px; padding:4px; border:1px solid var(--border); }
+.mode-tab { padding:8px 20px; border-radius:8px; border:none; background:none; color:var(--text-dim); font-family:'Outfit',sans-serif; font-size:.85rem; font-weight:500; cursor:pointer; transition:var(--transition); }
+.mode-tab.active { background:var(--accent); color:#fff; box-shadow:0 0 16px var(--accent-glow); }
+
+/* ── TIMER RING ── */
+.timer-container { position:relative; display:flex; align-items:center; justify-content:center; }
+.timer-ring-wrap {
+  width:300px; height:300px; position:relative;
+  filter:drop-shadow(0 0 32px var(--accent-glow));
+  transition:filter var(--transition);
+}
+.timer-ring-wrap.running { filter:drop-shadow(0 0 48px var(--accent-glow)); animation:ringPulse 3s ease-in-out infinite; }
+.timer-svg { width:300px; height:300px; transform:rotate(-90deg); }
+.ring-bg   { fill:none; stroke:var(--surface2); stroke-width:6; }
+.ring-prog { fill:none; stroke:var(--accent); stroke-width:6; stroke-linecap:round; transition:stroke-dashoffset 1s linear; }
+.timer-inner {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center;
+}
+#timer-display {
+  font-family:'JetBrains Mono',monospace; font-size:3.2rem; font-weight:700; color:var(--text);
+  letter-spacing:2px; line-height:1;
+}
+#session-label { font-size:.8rem; color:var(--text-dim); font-weight:500; }
+#mode-label { font-size:.75rem; color:var(--accent); font-weight:600; text-transform:uppercase; letter-spacing:1px; }
+
+/* ── CONTROLS ── */
+.controls { display:flex; gap:12px; align-items:center; }
+.ctrl-btn {
+  width:52px; height:52px; border-radius:50%; border:none; background:var(--surface2);
+  color:var(--text); font-size:1.3rem; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  transition:var(--transition); border:1px solid var(--border);
+}
+.ctrl-btn:hover { border-color:var(--accent); color:var(--accent); transform:scale(1.05); }
+.ctrl-btn.primary { width:64px; height:64px; background:var(--accent); color:#fff; font-size:1.5rem; border-color:transparent; box-shadow:0 0 24px var(--accent-glow); }
+.ctrl-btn.primary:hover { filter:brightness(1.1); transform:scale(1.08); }
+
+.session-dots { display:flex; gap:8px; }
+.session-dot { width:10px; height:10px; border-radius:50%; background:var(--surface2); border:1px solid var(--border); transition:var(--transition); }
+.session-dot.done { background:var(--accent); border-color:var(--accent); box-shadow:0 0 8px var(--accent-glow); }
+.session-dot.current { background:var(--accent); border-color:var(--accent); animation:pulse 1.5s infinite; }
+
+/* ── EMOTION PANEL ── */
+#emotion-panel {
+  border-left:1px solid var(--border); background:var(--surface);
+  display:flex; flex-direction:column; gap:0; overflow-y:auto;
+}
+
+.panel-section { padding:20px; border-bottom:1px solid var(--border); }
+.panel-section:last-child { border-bottom:none; }
+.section-title { font-size:.7rem; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:14px; }
+
+/* Webcam */
+.webcam-wrap { position:relative; border-radius:12px; overflow:hidden; background:#000; aspect-ratio:4/3; }
+#webcam-video { width:100%; height:100%; object-fit:cover; display:block; }
+.webcam-overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+#webcam-placeholder { text-align:center; color:var(--text-dim); font-size:.85rem; padding:16px; }
+.webcam-status-dot { width:8px; height:8px; border-radius:50%; background:var(--green); position:absolute; top:8px; right:8px; box-shadow:0 0 6px var(--green); animation:pulse 2s infinite; }
+.webcam-toggle { position:absolute; bottom:8px; right:8px; background:rgba(0,0,0,.6); border:none; color:#fff; border-radius:6px; padding:4px 8px; font-size:.7rem; cursor:pointer; }
+
+/* State Badge */
+.state-badge {
+  border-radius:12px; padding:16px; border-left:4px solid var(--grey);
+  background:var(--surface2); display:flex; align-items:center; gap:14px;
+  transition:var(--transition); position:relative; overflow:hidden;
+}
+.state-badge::before { content:''; position:absolute; inset:0; opacity:.05; }
+.state-badge.FOCUSED  { border-color:var(--green);  background:rgba(61,220,151,.08); }
+.state-badge.CONFUSED { border-color:var(--yellow); background:rgba(245,197,24,.08); }
+.state-badge.BORED    { border-color:var(--blue);   background:rgba(74,158,255,.08); }
+.state-badge.FATIGUED { border-color:var(--orange); background:rgba(255,122,69,.08); }
+.state-badge.NO_FACE  { border-color:var(--grey);   background:rgba(107,107,138,.08); }
+.state-icon { font-size:2rem; line-height:1; }
+.state-info { flex:1; }
+.state-name { font-weight:700; font-size:1rem; }
+.state-conf { font-size:.75rem; color:var(--text-dim); margin-top:2px; }
+.state-badge.FOCUSED  .state-name { color:var(--green);  }
+.state-badge.CONFUSED .state-name { color:var(--yellow); }
+.state-badge.BORED    .state-name { color:var(--blue);   }
+.state-badge.FATIGUED .state-name { color:var(--orange); }
+.state-badge.NO_FACE  .state-name { color:var(--grey);   }
+
+/* Expression bars */
+.expr-bars { display:flex; flex-direction:column; gap:8px; }
+.expr-row { display:flex; align-items:center; gap:10px; }
+.expr-label { font-size:.72rem; color:var(--text-dim); width:72px; font-family:'JetBrains Mono',monospace; }
+.expr-bar-bg { flex:1; height:6px; background:var(--surface2); border-radius:4px; overflow:hidden; }
+.expr-bar-fill { height:100%; border-radius:4px; transition:width .6s ease; background:var(--accent); }
+.expr-pct { font-size:.7rem; color:var(--text-dim); width:32px; text-align:right; font-family:'JetBrains Mono',monospace; }
+
+/* Emotion timeline */
+#timeline-wrap { display:flex; gap:3px; flex-wrap:wrap; }
+.tl-dot { width:12px; height:12px; border-radius:3px; flex-shrink:0; }
+
+/* ── NOTIFICATION ── */
+#notification-container { position:fixed; top:80px; right:24px; z-index:5000; display:flex; flex-direction:column; gap:10px; pointer-events:none; }
+.notification {
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  padding:14px 18px; max-width:320px; pointer-events:all;
+  box-shadow:0 8px 32px rgba(0,0,0,.5); display:flex; gap:12px; align-items:flex-start;
+  animation:slideInRight .3s ease; transition:var(--transition);
+}
+.notification.removing { opacity:0; transform:translateX(100%); }
+.notif-icon { font-size:1.2rem; flex-shrink:0; }
+.notif-body { flex:1; }
+.notif-title { font-weight:600; font-size:.9rem; margin-bottom:2px; }
+.notif-msg   { font-size:.8rem; color:var(--text-dim); line-height:1.5; }
+.notif-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* ── SLIDE PANELS ── */
+.slide-panel {
+  position:fixed; top:0; right:-100%; width:min(440px,100vw); height:100vh;
+  background:var(--surface); border-left:1px solid var(--border);
+  z-index:3000; overflow-y:auto; transition:right .35s cubic-bezier(0.4,0,0.2,1);
+  display:flex; flex-direction:column;
+}
+.slide-panel.open { right:0; box-shadow:-16px 0 64px rgba(0,0,0,.5); }
+.slide-panel-header { display:flex; align-items:center; justify-content:space-between; padding:20px 24px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--surface); z-index:1; }
+.slide-panel-header h3 { font-size:1rem; font-weight:700; }
+.slide-panel-body { padding:24px; flex:1; display:flex; flex-direction:column; gap:24px; }
+
+/* Settings */
+.setting-row { display:flex; align-items:center; justify-content:space-between; padding:14px 0; border-bottom:1px solid var(--border); }
+.setting-row:last-child { border-bottom:none; }
+.setting-label { font-size:.9rem; font-weight:500; }
+.setting-sub   { font-size:.75rem; color:var(--text-dim); margin-top:2px; }
+.toggle { position:relative; width:44px; height:24px; }
+.toggle input { opacity:0; width:0; height:0; }
+.toggle-slider { position:absolute; inset:0; background:var(--surface2); border-radius:12px; cursor:pointer; transition:var(--transition); border:1px solid var(--border); }
+.toggle-slider::before { content:''; position:absolute; width:18px; height:18px; left:2px; top:2px; background:#fff; border-radius:50%; transition:var(--transition); }
+input:checked + .toggle-slider { background:var(--accent); border-color:var(--accent); }
+input:checked + .toggle-slider::before { transform:translateX(20px); }
+.setting-input { background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:8px; padding:6px 10px; font-family:'JetBrains Mono',monospace; font-size:.9rem; width:64px; text-align:center; }
+.setting-input:focus { outline:none; border-color:var(--accent); }
+
+.theme-swatches { display:flex; gap:8px; }
+.theme-swatch { width:28px; height:28px; border-radius:50%; cursor:pointer; border:2px solid transparent; transition:var(--transition); }
+.theme-swatch.active { border-color:#fff; transform:scale(1.15); }
+.theme-swatch[data-t="midnight"] { background:#7C6AF7; }
+.theme-swatch[data-t="forest"]   { background:#3DDC97; }
+.theme-swatch[data-t="ember"]    { background:#FF7A45; }
+.theme-swatch[data-t="ocean"]    { background:#4A9EFF; }
+
+/* Analytics */
+.stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.stat-card { background:var(--surface2); border-radius:12px; padding:16px; border:1px solid var(--border); }
+.stat-val  { font-family:'JetBrains Mono',monospace; font-size:1.6rem; font-weight:700; color:var(--accent); }
+.stat-lbl  { font-size:.75rem; color:var(--text-dim); margin-top:4px; }
+#analytics-canvas { border-radius:8px; }
+.session-history { display:flex; flex-direction:column; gap:8px; }
+.hist-item { background:var(--surface2); border-radius:8px; padding:12px; border:1px solid var(--border); display:flex; align-items:center; gap:12px; }
+.hist-emotion { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.hist-info { flex:1; }
+.hist-time { font-size:.75rem; color:var(--text-dim); }
+.hist-dur  { font-size:.85rem; font-weight:600; }
+
+/* ── MODAL ── */
+#modal-overlay {
+  position:fixed; inset:0; background:rgba(0,0,0,.8); backdrop-filter:blur(6px);
+  z-index:6000; display:none; align-items:center; justify-content:center;
+}
+#modal-overlay.open { display:flex; }
+.modal-card { background:var(--surface); border:1px solid var(--border); border-radius:20px; padding:36px; max-width:420px; width:90%; text-align:center; animation:slideUp .3s ease; }
+.modal-card h3 { font-size:1.3rem; font-weight:700; margin-bottom:10px; }
+.modal-card p  { color:var(--text-dim); margin-bottom:24px; line-height:1.6; }
+.modal-icon { font-size:2.5rem; margin-bottom:12px; }
+.modal-actions { display:flex; gap:12px; justify-content:center; }
+
+/* ── CANVAS PARTICLE ── */
+#particle-canvas { position:fixed; inset:0; pointer-events:none; z-index:7000; }
+
+/* ── ADAPTIVE BANNER ── */
+.adaptive-banner {
+  background:var(--surface2); border:1px solid var(--border); border-radius:12px;
+  padding:14px 16px; margin:0 20px 16px; display:none;
+  border-left:3px solid var(--yellow); animation:fadeIn .3s ease;
+}
+.adaptive-banner.show { display:block; }
+.adaptive-banner-title { font-weight:600; font-size:.85rem; margin-bottom:4px; }
+.adaptive-banner-msg { font-size:.78rem; color:var(--text-dim); line-height:1.5; }
+.adaptive-banner-actions { display:flex; gap:8px; margin-top:10px; }
+
+/* ── ANIMATIONS ── */
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+@keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+@keyframes fadeIn  { from{opacity:0} to{opacity:1} }
+@keyframes slideInRight { from{opacity:0;transform:translateX(30px)} to{opacity:1;transform:translateX(0)} }
+@keyframes ringPulse { 0%,100%{filter:drop-shadow(0 0 32px var(--accent-glow))} 50%{filter:drop-shadow(0 0 56px var(--accent-glow))} }
+@keyframes digitFlip { 0%{transform:scaleY(1)} 20%{transform:scaleY(0.8)} 40%{transform:scaleY(1)} }
+.digit-flip { animation:digitFlip .3s ease; }
+
+/* ── OVERLAY when panel open ── */
+#panel-overlay { position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:2999; display:none; }
+#panel-overlay.open { display:block; }
+
+/* ── RESPONSIVE ── */
+@media(max-width:900px) {
+  main { grid-template-columns:1fr; }
+  #emotion-panel { border-left:none; border-top:1px solid var(--border); }
+  .timer-ring-wrap { width:240px; height:240px; }
+  .timer-svg { width:240px; height:240px; }
+  #timer-display { font-size:2.4rem; }
+}
+@media(max-width:600px) {
+  header { padding:14px 16px; }
+  #center-panel { padding:24px 16px; }
+  .slide-panel { width:100vw; }
+}
+
+/* ── NO-CAM NOTICE ── */
+.no-cam-notice {
+  text-align:center; padding:24px 16px; color:var(--text-dim);
+  display:flex; flex-direction:column; align-items:center; gap:10px;
+}
+.no-cam-notice .icon { font-size:2rem; }
+
+/* streak badge */
+.streak-badge { display:inline-flex; align-items:center; gap:6px; background:var(--accent-dim); border:1px solid var(--accent); border-radius:20px; padding:4px 12px; font-size:.8rem; font-weight:600; color:var(--accent); }
+
+</style>
+</head>
+<body>
+
+<!-- LOADING SCREEN -->
+<div id="loading-screen">
+  <div class="loading-logo">🧠</div>
+  <h2>EmoStudy</h2>
+  <p id="loading-msg">Loading AI models…</p>
+  <div class="loading-bar-wrap"><div class="loading-bar" id="loading-bar"></div></div>
+</div>
+
+<!-- ONBOARDING -->
+<div id="onboarding" style="display:none">
+  <div class="onboard-card">
+    <div class="onboard-steps">
+      <div class="onboard-step active"></div>
+      <div class="onboard-step"></div>
+      <div class="onboard-step"></div>
+    </div>
+    <!-- Step 1 -->
+    <div class="onboard-content">
+      <div class="onboard-icon">🎯</div>
+      <h2>Welcome to EmoStudy</h2>
+      <p>This timer watches your face so you don't have to track your focus manually. It detects confusion, fatigue, and boredom — then adapts your session automatically.</p>
+      <div class="onboard-btn-row">
+        <button class="btn btn-primary" id="ob-next-1">Get Started →</button>
+      </div>
+    </div>
+    <!-- Step 2 -->
+    <div class="onboard-content" style="display:none">
+      <div class="onboard-icon">📷</div>
+      <h2>Grant Camera Access</h2>
+      <p>Your video <strong>never leaves your device</strong>. All processing is local using on-device AI. No data is sent to any server.</p>
+      <p id="ob-camera-status" style="margin-top:8px;font-size:.85rem;color:var(--text-dim)">Click below to enable your camera</p>
+      <div class="onboard-btn-row" style="margin-top:16px">
+        <button class="btn btn-primary" id="ob-start-camera">🎥 Enable Camera</button>
+        <button class="btn btn-ghost" id="ob-next-2">Skip →</button>
+      </div>
+    </div>
+    <!-- Step 3 -->
+    <div class="onboard-content" style="display:none">
+      <div class="onboard-icon">⏱️</div>
+      <h2>Set Your Focus Duration</h2>
+      <p>How long is your ideal focus block? You can always change this later in settings.</p>
+      <div class="onboard-duration-row">
+        <label>Focus (min)</label>
+        <input type="number" id="ob-focus-dur" value="25" min="5" max="90"/>
+      </div>
+      <div class="onboard-btn-row">
+        <button class="btn btn-primary" id="ob-finish">🚀 Start Studying</button>
+        <button class="btn btn-ghost" id="ob-skip">Skip</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <!-- HEADER -->
+  <header>
+    <div class="header-brand">
+      <div class="brand-dot"></div>
+      <span>EmoStudy</span>
+      <span id="streak-badge" class="streak-badge" style="display:none">🔥 0</span>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="btn-analytics" title="Analytics">📊</button>
+      <button class="icon-btn" id="btn-settings"  title="Settings">⚙️</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- CENTER PANEL -->
+    <div id="center-panel">
+      <!-- Mode tabs -->
+      <div class="mode-tabs">
+        <button class="mode-tab active" data-mode="focus">Focus</button>
+        <button class="mode-tab"        data-mode="short">Short Break</button>
+        <button class="mode-tab"        data-mode="long">Long Break</button>
+      </div>
+
+      <!-- Timer ring -->
+      <div class="timer-container">
+        <div class="timer-ring-wrap">
+          <svg class="timer-svg" viewBox="0 0 300 300">
+            <circle class="ring-bg"   cx="150" cy="150" r="138"/>
+            <circle class="ring-prog" cx="150" cy="150" r="138"
+              style="stroke-dasharray:867;stroke-dashoffset:0"/>
+          </svg>
+          <div class="timer-inner">
+            <div id="mode-label">Focus</div>
+            <div id="timer-display">25:00</div>
+            <div id="session-label">Session 1 of 4</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Session dots -->
+      <div class="session-dots">
+        <div class="session-dot current"></div>
+        <div class="session-dot"></div>
+        <div class="session-dot"></div>
+        <div class="session-dot"></div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <button class="ctrl-btn" id="btn-reset" title="Reset">↺</button>
+        <button class="ctrl-btn primary" id="btn-play" title="Start">▶</button>
+        <button class="ctrl-btn" id="btn-skip"  title="Skip">⏭</button>
+      </div>
+    </div>
+
+    <!-- EMOTION PANEL -->
+    <div id="emotion-panel">
+      <!-- Webcam feed -->
+      <div class="panel-section">
+        <div class="section-title">Live Feed</div>
+        <div class="webcam-wrap" id="webcam-wrap">
+          <video id="webcam-video" autoplay muted playsinline style="display:none"></video>
+          <div id="webcam-placeholder">
+            <div style="text-align:center;color:var(--text-dim);padding:32px 16px">
+              <div style="font-size:2rem;margin-bottom:8px">📷</div>
+              <div style="font-size:.85rem">Initialising camera…</div>
+            </div>
+          </div>
+          <div class="webcam-status-dot" id="webcam-status-dot" style="display:none"></div>
+          <button class="webcam-toggle" id="webcam-toggle-btn">hide</button>
+        </div>
+      </div>
+
+      <!-- State badge -->
+      <div class="panel-section">
+        <div class="section-title">Detected State</div>
+        <div class="state-badge NO_FACE" id="state-badge">
+          <div class="state-icon">👤</div>
+          <div class="state-info">
+            <div class="state-name">No Face</div>
+            <div class="state-conf">Awaiting camera…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expression bars -->
+      <div class="panel-section">
+        <div class="section-title">Expression Scores</div>
+        <div class="expr-bars" id="expr-bars">
+          <div class="expr-row"><span class="expr-label">happy</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-happy" style="width:0%"></div></div><span class="expr-pct" id="pct-happy">0%</span></div>
+          <div class="expr-row"><span class="expr-label">neutral</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-neutral" style="width:0%"></div></div><span class="expr-pct" id="pct-neutral">0%</span></div>
+          <div class="expr-row"><span class="expr-label">sad</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-sad" style="width:0%"></div></div><span class="expr-pct" id="pct-sad">0%</span></div>
+          <div class="expr-row"><span class="expr-label">angry</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-angry" style="width:0%"></div></div><span class="expr-pct" id="pct-angry">0%</span></div>
+          <div class="expr-row"><span class="expr-label">fearful</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-fearful" style="width:0%"></div></div><span class="expr-pct" id="pct-fearful">0%</span></div>
+          <div class="expr-row"><span class="expr-label">disgusted</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-disgusted" style="width:0%"></div></div><span class="expr-pct" id="pct-disgusted">0%</span></div>
+          <div class="expr-row"><span class="expr-label">surprised</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-surprised" style="width:0%"></div></div><span class="expr-pct" id="pct-surprised">0%</span></div>
+        </div>
+      </div>
+
+      <!-- Emotion timeline -->
+      <div class="panel-section">
+        <div class="section-title">Session Timeline</div>
+        <div id="timeline-wrap" style="min-height:24px"></div>
+        <div style="display:flex;gap:12px;margin-top:10px;flex-wrap:wrap">
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--green);display:inline-block"></span>Focused</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--yellow);display:inline-block"></span>Confused</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--blue);display:inline-block"></span>Bored</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--orange);display:inline-block"></span>Fatigued</span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ANALYTICS SLIDE PANEL -->
+<div class="slide-panel" id="analytics-panel">
+  <div class="slide-panel-header">
+    <h3>📊 Analytics</h3>
+    <button class="icon-btn panel-close-btn">✕</button>
+  </div>
+  <div class="slide-panel-body">
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-val" id="stat-focus-time">0m</div><div class="stat-lbl">Today's Focus</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-sessions">0</div><div class="stat-lbl">Sessions Done</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-streak">0</div><div class="stat-lbl">Focus Streak 🔥</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-today-sessions">0</div><div class="stat-lbl">Today's Sessions</div></div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Emotion Distribution</div>
+      <div style="display:flex;justify-content:center">
+        <canvas id="pie-canvas" width="180" height="180"></canvas>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;justify-content:center">
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#3DDC97;display:inline-block"></span>Focused</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#F5C518;display:inline-block"></span>Confused</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#4A9EFF;display:inline-block"></span>Bored</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#FF7A45;display:inline-block"></span>Fatigued</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Weekly Focus (minutes)</div>
+      <canvas id="weekly-canvas" width="360" height="140" style="width:100%;border-radius:8px"></canvas>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Recent Sessions</div>
+      <div class="session-history" id="session-history-list">
+        <div style="color:var(--text-dim);font-size:.85rem;text-align:center;padding:24px">No sessions yet — start studying!</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS SLIDE PANEL -->
+<div class="slide-panel" id="settings-panel">
+  <div class="slide-panel-header">
+    <h3>⚙️ Settings</h3>
+    <button class="icon-btn panel-close-btn">✕</button>
+  </div>
+  <div class="slide-panel-body">
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Durations (minutes)</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Focus</div></div>
+        <input class="setting-input" id="setting-focus" type="number" min="5" max="90" value="25"/>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Short Break</div></div>
+        <input class="setting-input" id="setting-short" type="number" min="1" max="30" value="5"/>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Long Break</div></div>
+        <input class="setting-input" id="setting-long" type="number" min="5" max="60" value="15"/>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Behaviour</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Adaptive Mode</div>
+          <div class="setting-sub">Timer reacts to your emotions</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-adaptive" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Sound Alerts</div>
+          <div class="setting-sub">Tone when a session ends</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-sound" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Show Webcam</div>
+          <div class="setting-sub">Display live camera feed</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-webcam" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Pause on Tab Switch</div>
+          <div class="setting-sub">Auto-pause when tab loses focus</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-blur"/><span class="toggle-slider"></span></label>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Theme</div>
+      <div class="theme-swatches">
+        <div class="theme-swatch active" data-t="midnight" title="Midnight"></div>
+        <div class="theme-swatch"        data-t="forest"   title="Forest"></div>
+        <div class="theme-swatch"        data-t="ember"    title="Ember"></div>
+        <div class="theme-swatch"        data-t="ocean"    title="Ocean"></div>
+      </div>
+    </div>
+
+    <div style="padding-top:8px;border-top:1px solid var(--border)">
+      <button class="btn btn-danger" id="btn-reset-data" style="width:100%">🗑️ Reset All Data</button>
+    </div>
+  </div>
+</div>
+
+<!-- PANEL OVERLAY -->
+<div id="panel-overlay"></div>
+
+<!-- MODAL -->
+<div id="modal-overlay">
+  <div class="modal-card">
+    <div class="modal-icon"></div>
+    <h3></h3>
+    <p></p>
+    <div class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- TOAST NOTIFICATIONS -->
+<div id="notification-container"></div>
+
+<!-- PARTICLE CANVAS -->
+<canvas id="particle-canvas" style="pointer-events:none;position:fixed;inset:0;z-index:7000"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+// ── APP STATE (single source of truth) ──
+const AppState = {
+  timer: {
+    mode: 'focus',       // 'focus' | 'short' | 'long'
+    remaining: 25 * 60,
+    running: false,
+    session: 1,          // 1-4 before long break
+    totalSessions: 0,
+    sessionStart: null,
+    noFaceSeconds: 0,
+    pausedByEmotion: false,
+  },
+  emotion: {
+    current: 'NO_FACE',
+    consecutiveCount: 0,
+    rawScores: {},
+    confidence: 0,
+    timeline: [],        // [{state,ts}] for current session
+    history: [],
+    noFaceTimer: 0,
+  },
+  analytics: {
+    sessions: [],
+    todayFocusTime: 0,
+    streak: 0,
+    weeklyData: {},
+  },
+  settings: {
+    focusDuration: 25,
+    shortBreak: 5,
+    longBreak: 15,
+    adaptive: true,
+    sound: true,
+    showWebcam: true,
+    pauseOnBlur: false,
+    theme: 'midnight',
+  },
+  ui: {
+    analyticsOpen: false,
+    settingsOpen: false,
+    webcamActive: false,
+    modelsLoaded: false,
+    cameraPermission: 'unknown', // 'granted'|'denied'|'unknown'
+  },
+};
+
+// State colour map
+const STATE_META = {
+  FOCUSED:  { icon: '🎯', color: 'var(--green)',  label: 'Focused'  },
+  CONFUSED: { icon: '🤔', color: 'var(--yellow)', label: 'Confused' },
+  BORED:    { icon: '😑', color: 'var(--blue)',   label: 'Bored'    },
+  FATIGUED: { icon: '😴', color: 'var(--orange)', label: 'Fatigued' },
+  NO_FACE:  { icon: '👤', color: 'var(--grey)',   label: 'No Face'  },
+};
+
+const STORAGE_KEY = 'eas_data_v2';
+
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (data.settings)  Object.assign(AppState.settings, data.settings);
+    if (data.sessions)  AppState.analytics.sessions  = data.sessions;
+    if (data.streak  !== undefined) AppState.analytics.streak = data.streak;
+    if (data.weeklyData) AppState.analytics.weeklyData = data.weeklyData;
+    // Reset today focus if new day
+    const today = new Date().toDateString();
+    if (data.lastDate === today) {
+      AppState.analytics.todayFocusTime = data.todayFocusTime || 0;
+    }
+  } catch(e) { console.warn('Storage load failed', e); }
+}
+
+function saveToStorage() {
+  try {
+    const data = {
+      settings:      AppState.settings,
+      sessions:      AppState.analytics.sessions.slice(-50),
+      streak:        AppState.analytics.streak,
+      weeklyData:    AppState.analytics.weeklyData,
+      todayFocusTime:AppState.analytics.todayFocusTime,
+      lastDate:      new Date().toDateString(),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch(e) {
+    // Quota exceeded – trim and retry
+    AppState.analytics.sessions = AppState.analytics.sessions.slice(-10);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({sessions:AppState.analytics.sessions})); } catch(_){}
+  }
+}
+
+// ── TIMER ENGINE ──
+class TimerEngine {
+  constructor() {
+    this._interval = null;
+  }
+
+  get modeDuration() {
+    const s = AppState.settings;
+    const m = AppState.timer.mode;
+    if (m === 'focus') return s.focusDuration * 60;
+    if (m === 'short') return s.shortBreak    * 60;
+    return s.longBreak * 60;
+  }
+
+  start() {
+    if (AppState.timer.running) return;
+    AppState.timer.running = true;
+    if (!AppState.timer.sessionStart) AppState.timer.sessionStart = Date.now();
+    this._interval = setInterval(() => this._tick(), 1000);
+    UI.updateControls();
+    UI.setRingRunning(true);
+  }
+
+  pause(reason) {
+    if (!AppState.timer.running) return;
+    AppState.timer.running = false;
+    clearInterval(this._interval);
+    UI.updateControls();
+    UI.setRingRunning(false);
+    if (reason) showToast('⏸️ Timer paused', reason, 'info');
+  }
+
+  resume() {
+    if (AppState.timer.pausedByEmotion) {
+      AppState.timer.pausedByEmotion = false;
+    }
+    this.start();
+  }
+
+  reset() {
+    this.pause();
+    AppState.timer.remaining   = this.modeDuration;
+    AppState.timer.sessionStart = null;
+    AppState.timer.noFaceSeconds = 0;
+    AppState.emotion.consecutiveCount = 0;
+    AppState.emotion.timeline   = [];
+    UI.updateTimerDisplay();
+    UI.updateRing();
+  }
+
+  setMode(mode) {
+    this.pause();
+    AppState.timer.mode = mode;
+    AppState.timer.remaining = this.modeDuration;
+    AppState.timer.sessionStart = null;
+    if (mode === 'focus') {
+      // keep session counter
+    }
+    UI.updateTimerDisplay();
+    UI.updateRing();
+    UI.updateModeTabs();
+    document.getElementById('mode-label').textContent =
+      mode === 'focus' ? 'Focus' : mode === 'short' ? 'Short Break' : 'Long Break';
+  }
+
+  _tick() {
+    const t = AppState.timer;
+    if (!t.running) return;
+
+    // No-face auto-pause
+    if (t.mode === 'focus' && AppState.emotion.current === 'NO_FACE' && AppState.ui.webcamActive) {
+      t.noFaceSeconds++;
+      if (t.noFaceSeconds >= 60 && !t.pausedByEmotion) {
+        t.pausedByEmotion = true;
+        this.pause();
+        showModal('👀 Where did you go?',
+          'Timer paused — no face detected for 60 seconds. Come back when you\'re ready!',
+          [{ label: 'Resume', action: () => { closeModal(); timer.resume(); } }]);
+        return;
+      }
+    } else {
+      t.noFaceSeconds = 0;
+    }
+
+    t.remaining--;
+    UI.updateTimerDisplay();
+    UI.updateRing();
+
+    if (t.remaining <= 0) this._onSessionEnd();
+  }
+
+  _onSessionEnd() {
+    this.pause();
+    playSound();
+    const t = AppState.timer;
+    const wasBreak = t.mode !== 'focus';
+
+    // Save session to analytics
+    if (t.mode === 'focus') {
+      const dur = AppState.settings.focusDuration * 60 - t.remaining; // actual time spent
+      AppState.analytics.todayFocusTime += Math.floor(AppState.settings.focusDuration * 60);
+      const todayKey = new Date().toDateString();
+      if (!AppState.analytics.weeklyData[todayKey]) AppState.analytics.weeklyData[todayKey] = 0;
+      AppState.analytics.weeklyData[todayKey] += Math.round(AppState.settings.focusDuration);
+
+      // Dominant emotion for session
+      const dominant = getDominantFromTimeline(AppState.emotion.timeline);
+      AppState.analytics.sessions.push({
+        date: new Date().toISOString(),
+        duration: AppState.settings.focusDuration,
+        dominantEmotion: dominant,
+        interrupted: t.pausedByEmotion,
+        emotionTimeline: [...AppState.emotion.timeline],
+      });
+
+      // Streak
+      if (dominant === 'FOCUSED') {
+        AppState.analytics.streak++;
+        showSessionComplete();
+      } else {
+        AppState.analytics.streak = 0;
+      }
+
+      t.totalSessions++;
+      t.session++;
+
+      if (t.session > 4) {
+        t.session = 1;
+        this.setMode('long');
+      } else {
+        this.setMode('short');
+      }
+    } else {
+      this.setMode('focus');
+    }
+
+    AppState.emotion.timeline = [];
+    saveToStorage();
+    UI.updateSessionDots();
+    UI.updateAnalytics();
+  }
+}
+
+function getDominantFromTimeline(tl) {
+  if (!tl.length) return 'FOCUSED';
+  const counts = {};
+  tl.forEach(e => { counts[e.state] = (counts[e.state]||0) + 1; });
+  return Object.entries(counts).sort((a,b)=>b[1]-a[1])[0][0];
+}
+
+const timer = new TimerEngine();
+
+// ── EMOTION DETECTOR ──
+// IP Concept 1: Real-time video frame capture via webcam
+// IP Concept 2: SSD MobileNet face detection
+// IP Concept 3: 68-point facial landmark detection
+// IP Concept 4: CNN-based facial expression recognition
+// IP Concept 5: Temporal state analysis across time series
+
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+
+class EmotionDetector {
+  constructor() {
+    this._loop = null;
+    this.videoEl = null;
+    this.stream  = null;
+  }
+
+  async loadModels(onProgress) {
+    onProgress(10, 'Loading face detector…');
+    await faceapi.nets.ssdMobilenetv1.loadFromUri(MODEL_URL);
+    onProgress(45, 'Loading landmark model…');
+    await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+    onProgress(75, 'Loading expression model…');
+    await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+    onProgress(100, 'Models ready ✓');
+  }
+
+  async startCamera() {
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 320, height: 240, facingMode: 'user' }
+      });
+      this.videoEl = document.getElementById('webcam-video');
+      this.videoEl.srcObject = this.stream;
+      await new Promise(r => this.videoEl.addEventListener('loadeddata', r, { once: true }));
+      AppState.ui.webcamActive = true;
+      AppState.ui.cameraPermission = 'granted';
+      document.getElementById('webcam-status-dot').style.display = 'block';
+      document.getElementById('webcam-placeholder').style.display = 'none';
+      this.videoEl.style.display = 'block';
+      this._startLoop();
+      return true;
+    } catch (e) {
+      AppState.ui.cameraPermission = 'denied';
+      console.warn('Camera access denied:', e);
+      UI.showNoCameraMode();
+      return false;
+    }
+  }
+
+  _startLoop() {
+    this._loop = setInterval(() => this._detect(), 3000);
+  }
+
+  stopCamera() {
+    clearInterval(this._loop);
+    if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+    AppState.ui.webcamActive = false;
+  }
+
+  // IP Concept: Run full detection pipeline on each captured frame
+  async _detect() {
+    if (!this.videoEl || !AppState.ui.modelsLoaded) return;
+    try {
+      const detections = await faceapi
+        .detectSingleFace(this.videoEl, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
+        .withFaceLandmarks()
+        .withFaceExpressions();
+
+      if (!detections) {
+        this._updateState('NO_FACE', {}, 0);
+        return;
+      }
+
+      const expr = detections.expressions;
+      // IP Concept 5: Map raw expression scores to study states
+      const state = this._classifyState(expr);
+      const dom   = Object.entries(expr).sort((a,b) => b[1]-a[1])[0];
+      this._updateState(state, expr, dom[1]);
+      UI.updateExpressionBars(expr);
+    } catch (e) {
+      console.warn('Detection error:', e);
+    }
+  }
+
+  _classifyState(e) {
+    if (e.neutral >= 0.5 || e.happy >= 0.3)                    return 'FOCUSED';
+    if (e.fearful >= 0.3 || e.surprised >= 0.4)                return 'CONFUSED';
+    if (e.sad >= 0.35    || e.disgusted >= 0.3)                return 'BORED';
+    const maxVal = Math.max(...Object.values(e));
+    if (maxVal < 0.25)                                          return 'FATIGUED';
+    return 'FOCUSED'; // default to focused if ambiguous
+  }
+
+  _updateState(state, raw, confidence) {
+    const prev = AppState.emotion.current;
+    AppState.emotion.rawScores  = raw;
+    AppState.emotion.confidence = confidence;
+
+    if (state === prev) {
+      AppState.emotion.consecutiveCount++;
+    } else {
+      AppState.emotion.consecutiveCount = 1;
+      AppState.emotion.current = state;
+    }
+
+    // Record to timeline
+    if (AppState.timer.running) {
+      AppState.emotion.timeline.push({ state, ts: Date.now() });
+    }
+
+    UI.updateStateBadge(state, confidence);
+    UI.updateEmotionTimeline();
+
+    // IP Concept 6: Adaptive feedback loop
+    if (AppState.settings.adaptive && AppState.timer.running) {
+      adaptiveLogic.evaluate(state, AppState.emotion.consecutiveCount);
+    }
+  }
+}
+
+const detector = new EmotionDetector();
+
+// ── ADAPTIVE LOGIC ──
+// IP Concept 6: Closing the feedback loop between visual input and system behaviour
+
+class AdaptiveLogic {
+  constructor() {
+    this._triggered = {}; // prevent repeated triggers in same session
+  }
+
+  resetSession() { this._triggered = {}; }
+
+  evaluate(state, count) {
+    const key = `${state}_${Math.floor(count / 3)}`; // bucket to avoid spam
+
+    if (state === 'CONFUSED' && count >= 3 && !this._triggered['confused_' + count]) {
+      this._triggered['confused_' + count] = true;
+      this._onConfused();
+    }
+    if (state === 'BORED' && count >= 4 && !this._triggered['bored_' + count]) {
+      this._triggered['bored_' + count] = true;
+      this._onBored();
+    }
+    if (state === 'FATIGUED' && count >= 3 && !this._triggered['fatigued_' + count]) {
+      this._triggered['fatigued_' + count] = true;
+      this._onFatigued();
+    }
+  }
+
+  _onConfused() {
+    timer.pause();
+    AppState.timer.pausedByEmotion = true;
+    // Add 2-minute micro-break
+    showModal('🤔 Looks like you\'re confused',
+      'Take 2 minutes to re-read the last concept before continuing. A micro clarification break has been added.',
+      [
+        {
+          label: 'Start 2-min break', action: () => {
+            closeModal();
+            timer.setMode('short');
+            // Override remaining to 2 min
+            AppState.timer.remaining = 120;
+            AppState.settings.shortBreak = 2;
+            timer.start();
+            showToast('⏱️ 2-min clarity break', 'Re-read your last concept!', 'info');
+          }
+        },
+        { label: 'Keep going', action: () => { closeModal(); timer.resume(); } }
+      ]
+    );
+  }
+
+  _onBored() {
+    showModal('😑 You seem disengaged',
+      'Try the Pomodoro switch: stand up, drink water, come back in 60 seconds. A quick reset can help!',
+      [
+        {
+          label: '1-min break', action: () => {
+            closeModal();
+            AppState.timer.remaining = 60;
+            timer.setMode('short');
+            AppState.timer.remaining = 60;
+            timer.start();
+            showToast('🚶 Quick reset', 'Stand up and stretch!', 'info');
+          }
+        },
+        { label: 'I\'m fine', action: () => closeModal() }
+      ]
+    );
+  }
+
+  _onFatigued() {
+    showModal('😴 You look tired',
+      'Extend your next break by 5 minutes to recharge? Rest is part of productive study.',
+      [
+        {
+          label: '✅ Yes, extend break', action: () => {
+            closeModal();
+            AppState.settings.shortBreak += 5;
+            AppState.settings.longBreak  += 5;
+            showToast('😴 Break extended', 'Next break will be 5 minutes longer.', 'success');
+          }
+        },
+        { label: 'No thanks', action: () => closeModal() }
+      ]
+    );
+  }
+}
+
+const adaptiveLogic = new AdaptiveLogic();
+
+// ── UI RENDERER ──
+
+const UI = {
+  updateTimerDisplay() {
+    const r   = AppState.timer.remaining;
+    const m   = String(Math.floor(r / 60)).padStart(2, '0');
+    const s   = String(r % 60).padStart(2, '0');
+    const el  = document.getElementById('timer-display');
+    const txt = `${m}:${s}`;
+    if (el.textContent !== txt) {
+      el.classList.remove('digit-flip');
+      void el.offsetWidth; // reflow
+      el.classList.add('digit-flip');
+      el.textContent = txt;
+    }
+    document.getElementById('session-label').textContent =
+      `Session ${AppState.timer.session} of 4`;
+  },
+
+  updateRing() {
+    const svg  = document.querySelector('.ring-prog');
+    const r    = 138; // radius
+    const circ = 2 * Math.PI * r;
+    const dur  = timer.modeDuration;
+    const rem  = AppState.timer.remaining;
+    const frac = rem / dur;
+    svg.style.strokeDasharray  = circ;
+    svg.style.strokeDashoffset = circ * (1 - frac);
+  },
+
+  setRingRunning(running) {
+    document.querySelector('.timer-ring-wrap').classList.toggle('running', running);
+  },
+
+  updateControls() {
+    const running = AppState.timer.running;
+    document.getElementById('btn-play').innerHTML  = running ? '⏸' : '▶';
+    document.getElementById('btn-play').title = running ? 'Pause' : 'Start';
+  },
+
+  updateModeTabs() {
+    document.querySelectorAll('.mode-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.mode === AppState.timer.mode);
+    });
+  },
+
+  updateSessionDots() {
+    document.querySelectorAll('.session-dot').forEach((d, i) => {
+      d.classList.remove('done', 'current');
+      if (i + 1 < AppState.timer.session) d.classList.add('done');
+      if (i + 1 === AppState.timer.session) d.classList.add('current');
+    });
+  },
+
+  updateStateBadge(state, confidence) {
+    const meta = STATE_META[state] || STATE_META.NO_FACE;
+    const badge = document.getElementById('state-badge');
+    badge.className = `state-badge ${state}`;
+    badge.querySelector('.state-icon').textContent = meta.icon;
+    badge.querySelector('.state-name').textContent = meta.label;
+    badge.querySelector('.state-conf').textContent =
+      confidence > 0 ? `${Math.round(confidence * 100)}% confidence` : 'Awaiting detection…';
+  },
+
+  updateExpressionBars(expr) {
+    const labels = ['happy','sad','angry','fearful','disgusted','surprised','neutral'];
+    labels.forEach(lbl => {
+      const val = expr[lbl] || 0;
+      const fill = document.getElementById(`bar-${lbl}`);
+      const pct  = document.getElementById(`pct-${lbl}`);
+      if (fill) fill.style.width = `${Math.round(val * 100)}%`;
+      if (pct)  pct.textContent  = `${Math.round(val * 100)}%`;
+    });
+  },
+
+  updateEmotionTimeline() {
+    const wrap = document.getElementById('timeline-wrap');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    const colMap = {
+      FOCUSED:'var(--green)', CONFUSED:'var(--yellow)',
+      BORED:'var(--blue)', FATIGUED:'var(--orange)', NO_FACE:'var(--grey)'
+    };
+    AppState.emotion.timeline.slice(-80).forEach(e => {
+      const d = document.createElement('div');
+      d.className = 'tl-dot';
+      d.style.background = colMap[e.state] || 'var(--grey)';
+      d.title = e.state;
+      wrap.appendChild(d);
+    });
+  },
+
+  updateAnalytics() {
+    const el = id => document.getElementById(id);
+    const mins = Math.floor(AppState.analytics.todayFocusTime / 60);
+    if (el('stat-focus-time')) el('stat-focus-time').textContent = `${mins}m`;
+    if (el('stat-sessions'))   el('stat-sessions').textContent   = AppState.analytics.sessions.length;
+    if (el('stat-streak'))     el('stat-streak').textContent     = AppState.analytics.streak;
+    renderPieChart();
+    renderWeeklyChart();
+    renderSessionHistory();
+  },
+
+  showNoCameraMode() {
+    const ph = document.getElementById('webcam-placeholder');
+    ph.innerHTML = `<div class="no-cam-notice"><div class="icon">📷</div>
+      <strong>Camera not available</strong>
+      <p>Timer works normally — emotion detection disabled.</p>
+      <p style="font-size:.7rem;margin-top:4px">Grant camera permission and reload to enable.</p></div>`;
+    ph.style.display = 'block';
+    document.getElementById('state-badge').querySelector('.state-conf').textContent = 'No camera access';
+  },
+
+  applyTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    document.querySelectorAll('.theme-swatch').forEach(s =>
+      s.classList.toggle('active', s.dataset.t === t)
+    );
+  },
+
+  syncSettings() {
+    const s = AppState.settings;
+    document.getElementById('setting-focus').value      = s.focusDuration;
+    document.getElementById('setting-short').value      = s.shortBreak;
+    document.getElementById('setting-long').value       = s.longBreak;
+    document.getElementById('toggle-adaptive').checked  = s.adaptive;
+    document.getElementById('toggle-sound').checked     = s.sound;
+    document.getElementById('toggle-webcam').checked    = s.showWebcam;
+    document.getElementById('toggle-blur').checked      = s.pauseOnBlur;
+    UI.applyTheme(s.theme);
+  },
+};
+
+// ── CANVAS CHARTS ──
+function renderPieChart() {
+  const canvas = document.getElementById('pie-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const sessions = AppState.analytics.sessions;
+  if (!sessions.length) return;
+  const counts = { FOCUSED:0, CONFUSED:0, BORED:0, FATIGUED:0 };
+  sessions.forEach(s => { if (counts[s.dominantEmotion] !== undefined) counts[s.dominantEmotion]++; });
+  const total = Object.values(counts).reduce((a,b) => a+b, 0);
+  if (!total) return;
+
+  const colors = { FOCUSED:'#3DDC97', CONFUSED:'#F5C518', BORED:'#4A9EFF', FATIGUED:'#FF7A45' };
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+  let startAngle = -Math.PI / 2;
+  const cx = W/2, cy = H/2, r = Math.min(W,H)/2 - 8;
+
+  Object.entries(counts).forEach(([key, val]) => {
+    if (!val) return;
+    const slice = (val / total) * 2 * Math.PI;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, startAngle, startAngle + slice);
+    ctx.fillStyle = colors[key];
+    ctx.fill();
+    startAngle += slice;
+  });
+
+  // Center hole
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.5, 0, 2*Math.PI);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface') || '#13131E';
+  ctx.fill();
+}
+
+function renderWeeklyChart() {
+  const canvas = document.getElementById('weekly-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0,0,W,H);
+
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    days.push(d.toDateString());
+  }
+  const vals = days.map(d => AppState.analytics.weeklyData[d] || 0);
+  const maxVal = Math.max(...vals, 1);
+  const barW = (W - 48) / 7;
+  const labels = ['M','T','W','T','F','S','S'];
+  const accent = '#7C6AF7';
+
+  vals.forEach((v, i) => {
+    const bh = ((v / maxVal) * (H - 40));
+    const x  = 24 + i * barW + barW * 0.15;
+    const y  = H - 24 - bh;
+    ctx.fillStyle = accent + '30';
+    ctx.roundRect(x, H-24-((H-40)), barW*0.7, H-40, 4);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    ctx.roundRect(x, y, barW*0.7, bh || 2, 4);
+    ctx.fill();
+    ctx.fillStyle = '#6B6B8A';
+    ctx.font = '10px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    const dayIdx = (new Date(days[i]).getDay() + 6) % 7;
+    ctx.fillText(['M','T','W','T','F','S','S'][dayIdx], x + barW*0.35, H-8);
+  });
+}
+
+function renderSessionHistory() {
+  const wrap = document.getElementById('session-history-list');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  const colMap = { FOCUSED:'var(--green)', CONFUSED:'var(--yellow)', BORED:'var(--blue)', FATIGUED:'var(--orange)' };
+  [...AppState.analytics.sessions].reverse().slice(0, 10).forEach(s => {
+    const dt   = new Date(s.date);
+    const time = dt.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+    const d = document.createElement('div');
+    d.className = 'hist-item';
+    d.innerHTML = `
+      <div class="hist-emotion" style="background:${colMap[s.dominantEmotion]||'var(--grey)'}"></div>
+      <div class="hist-info">
+        <div class="hist-dur">${s.duration} min · ${s.dominantEmotion}</div>
+        <div class="hist-time">${time}${s.interrupted ? ' · interrupted' : ''}</div>
+      </div>`;
+    wrap.appendChild(d);
+  });
+}
+
+// ── SOUND (Web Audio API — no external files) ──
+function playSound() {
+  if (!AppState.settings.sound) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const freqs = [523, 659, 784];
+    freqs.forEach((f, i) => {
+      const osc  = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = f;
+      osc.type = 'sine';
+      const t = ctx.currentTime + i * 0.18;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.25, t + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+      osc.start(t); osc.stop(t + 0.55);
+    });
+  } catch(e) {}
+}
+
+// ── TOAST NOTIFICATIONS ──
+function showToast(title, msg, type = 'info') {
+  const iconMap = { info:'💡', success:'✅', warning:'⚠️', error:'❌' };
+  const container = document.getElementById('notification-container');
+  const el = document.createElement('div');
+  el.className = 'notification';
+  el.innerHTML = `
+    <div class="notif-icon">${iconMap[type]||'💡'}</div>
+    <div class="notif-body">
+      <div class="notif-title">${title}</div>
+      <div class="notif-msg">${msg}</div>
+    </div>`;
+  container.appendChild(el);
+  el.addEventListener('click', () => removeToast(el));
+  setTimeout(() => removeToast(el), 5000);
+}
+function removeToast(el) {
+  el.classList.add('removing');
+  setTimeout(() => el.remove(), 300);
+}
+
+// ── MODAL ──
+function showModal(title, msg, actions = [], icon = '') {
+  const overlay = document.getElementById('modal-overlay');
+  const card    = overlay.querySelector('.modal-card');
+  card.querySelector('.modal-icon').textContent = icon || '';
+  card.querySelector('h3').textContent   = title;
+  card.querySelector('p').textContent    = msg;
+  const actWrap = card.querySelector('.modal-actions');
+  actWrap.innerHTML = '';
+  actions.forEach(a => {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (a.primary !== false ? 'btn-primary' : 'btn-ghost');
+    b.textContent = a.label;
+    b.onclick = a.action;
+    actWrap.appendChild(b);
+  });
+  overlay.classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+// ── SESSION COMPLETE CELEBRATION ──
+function showSessionComplete() {
+  const streak = AppState.analytics.streak;
+  showToast(`🎯 Perfect focus session!`, `Streak: ${streak} session${streak>1?'s':''}`, 'success');
+  launchParticles();
+  // Update streak badge in header
+  const sb = document.getElementById('streak-badge');
+  if (sb) { sb.textContent = `🔥 ${streak}`; sb.style.display = 'inline-flex'; }
+}
+
+// ── PARTICLE BURST (Canvas) ──
+function launchParticles() {
+  const canvas = document.getElementById('particle-canvas');
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const ctx = canvas.getContext('2d');
+  const particles = Array.from({ length: 60 }, () => ({
+    x: window.innerWidth / 2,
+    y: window.innerHeight / 2,
+    vx: (Math.random() - 0.5) * 12,
+    vy: (Math.random() - 0.5) * 12,
+    r: Math.random() * 5 + 2,
+    color: ['#7C6AF7','#3DDC97','#F5C518','#FF7A45','#4A9EFF'][Math.floor(Math.random()*5)],
+    life: 1,
+  }));
+  function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    let alive = false;
+    particles.forEach(p => {
+      p.x  += p.vx; p.y += p.vy;
+      p.vy += 0.3; // gravity
+      p.life -= 0.02;
+      if (p.life <= 0) return;
+      alive = true;
+      ctx.globalAlpha = p.life;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, 2*Math.PI);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    if (alive) requestAnimationFrame(draw);
+    else ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+  draw();
+}
+
+// ── PANEL HELPERS ──
+function openPanel(which) {
+  document.getElementById(which+'-panel').classList.add('open');
+  document.getElementById('panel-overlay').classList.add('open');
+  if (which === 'analytics') {
+    AppState.ui.analyticsOpen = true;
+    UI.updateAnalytics();
+  }
+}
+function closeAllPanels() {
+  document.querySelectorAll('.slide-panel').forEach(p => p.classList.remove('open'));
+  document.getElementById('panel-overlay').classList.remove('open');
+  AppState.ui.analyticsOpen = false;
+  AppState.ui.settingsOpen  = false;
+}
+
+// ── ONBOARDING ──
+let onboardStep = 1;
+function goOnboardStep(n) {
+  onboardStep = n;
+  document.querySelectorAll('.onboard-step').forEach((s, i) => {
+    s.classList.toggle('active', i + 1 === n);
+  });
+  document.querySelectorAll('.onboard-content').forEach((c, i) => {
+    c.style.display = i + 1 === n ? '' : 'none';
+  });
+}
+
+function finishOnboarding() {
+  document.getElementById('onboarding').style.display = 'none';
+  document.getElementById('app').classList.add('visible');
+  localStorage.setItem('eas_onboarded', '1');
+  // Apply saved focus duration from onboarding
+  const focusIn = document.getElementById('ob-focus-dur');
+  if (focusIn) AppState.settings.focusDuration = parseInt(focusIn.value) || 25;
+  timer.reset();
+}
+
+function isFirstVisit() {
+  return !localStorage.getItem('eas_onboarded');
+}
+
+// ── MAIN INIT ──
+async function init() {
+  loadFromStorage();
+
+  // ── Loading Screen ──
+  const loadingScreen = document.getElementById('loading-screen');
+  const loadingBar    = document.querySelector('.loading-bar');
+  const loadingMsg    = document.getElementById('loading-msg');
+
+  function setProgress(pct, msg) {
+    loadingBar.style.width = pct + '%';
+    loadingMsg.textContent = msg;
+  }
+
+  setProgress(5, 'Initialising…');
+
+  // Load face-api models
+  try {
+    await detector.loadModels(setProgress);
+    AppState.ui.modelsLoaded = true;
+  } catch (e) {
+    console.error('Model load failed:', e);
+    setProgress(100, 'Models failed — running without emotion detection');
+    showToast('⚠️ Model load failed', 'Running in basic Pomodoro mode', 'warning');
+    AppState.ui.modelsLoaded = false;
+  }
+
+  setProgress(100, 'Ready!');
+  await new Promise(r => setTimeout(r, 600));
+  loadingScreen.style.opacity = '0';
+  loadingScreen.style.transition = 'opacity .4s';
+  await new Promise(r => setTimeout(r, 400));
+  loadingScreen.style.display = 'none';
+
+  // ── Onboarding or Main ──
+  if (isFirstVisit()) {
+    document.getElementById('onboarding').style.display = 'flex';
+    goOnboardStep(1);
+  } else {
+    document.getElementById('onboarding').style.display = 'none';
+    document.getElementById('app').classList.add('visible');
+    // Auto-start camera if permission was previously granted
+    if (AppState.settings.showWebcam && AppState.ui.modelsLoaded) {
+      detector.startCamera();
+    }
+  }
+
+  // ── Initial UI render ──
+  UI.updateTimerDisplay();
+  UI.updateRing();
+  UI.updateControls();
+  UI.updateModeTabs();
+  UI.updateSessionDots();
+  UI.syncSettings();
+  UI.updateStateBadge('NO_FACE', 0);
+  UI.updateAnalytics();
+
+  // ── Event Listeners ──
+
+  // Mode tabs
+  document.querySelectorAll('.mode-tab').forEach(tab => {
+    tab.addEventListener('click', () => timer.setMode(tab.dataset.mode));
+  });
+
+  // Play/pause
+  document.getElementById('btn-play').addEventListener('click', () => {
+    if (AppState.timer.running) timer.pause();
+    else timer.start();
+  });
+
+  // Reset
+  document.getElementById('btn-reset').addEventListener('click', () => timer.reset());
+
+  // Skip
+  document.getElementById('btn-skip').addEventListener('click', () => {
+    const modes = ['focus','short','long'];
+    const cur = modes.indexOf(AppState.timer.mode);
+    timer.setMode(modes[(cur + 1) % 3]);
+  });
+
+  // Analytics panel
+  document.getElementById('btn-analytics').addEventListener('click', () => {
+    if (document.getElementById('analytics-panel').classList.contains('open')) {
+      closeAllPanels();
+    } else {
+      closeAllPanels();
+      openPanel('analytics');
+    }
+  });
+
+  // Settings panel
+  document.getElementById('btn-settings').addEventListener('click', () => {
+    if (document.getElementById('settings-panel').classList.contains('open')) {
+      closeAllPanels();
+    } else {
+      closeAllPanels();
+      openPanel('settings');
+      UI.syncSettings();
+    }
+  });
+
+  // Panel overlay close
+  document.getElementById('panel-overlay').addEventListener('click', closeAllPanels);
+  document.querySelectorAll('.panel-close-btn').forEach(b => b.addEventListener('click', closeAllPanels));
+
+  // Settings inputs
+  document.getElementById('setting-focus').addEventListener('change', e => {
+    AppState.settings.focusDuration = parseInt(e.target.value) || 25;
+    if (AppState.timer.mode === 'focus') timer.reset();
+    saveToStorage();
+  });
+  document.getElementById('setting-short').addEventListener('change', e => {
+    AppState.settings.shortBreak = parseInt(e.target.value) || 5;
+    if (AppState.timer.mode === 'short') timer.reset();
+    saveToStorage();
+  });
+  document.getElementById('setting-long').addEventListener('change', e => {
+    AppState.settings.longBreak = parseInt(e.target.value) || 15;
+    if (AppState.timer.mode === 'long') timer.reset();
+    saveToStorage();
+  });
+  document.getElementById('toggle-adaptive').addEventListener('change', e => {
+    AppState.settings.adaptive = e.target.checked; saveToStorage();
+  });
+  document.getElementById('toggle-sound').addEventListener('change', e => {
+    AppState.settings.sound = e.target.checked; saveToStorage();
+  });
+  document.getElementById('toggle-webcam').addEventListener('change', async e => {
+    AppState.settings.showWebcam = e.target.checked;
+    const wrap = document.getElementById('webcam-wrap');
+    if (e.target.checked) {
+      wrap.style.display = '';
+      if (!AppState.ui.webcamActive && AppState.ui.modelsLoaded) await detector.startCamera();
+    } else {
+      wrap.style.display = 'none';
+    }
+    saveToStorage();
+  });
+  document.getElementById('toggle-blur').addEventListener('change', e => {
+    AppState.settings.pauseOnBlur = e.target.checked; saveToStorage();
+  });
+
+  // Theme swatches
+  document.querySelectorAll('.theme-swatch').forEach(s => {
+    s.addEventListener('click', () => {
+      AppState.settings.theme = s.dataset.t;
+      UI.applyTheme(s.dataset.t);
+      saveToStorage();
+    });
+  });
+
+  // Reset data
+  document.getElementById('btn-reset-data').addEventListener('click', () => {
+    if (confirm('Reset ALL data? This cannot be undone.')) {
+      localStorage.clear();
+      location.reload();
+    }
+  });
+
+  // Webcam toggle in panel
+  document.getElementById('webcam-toggle-btn').addEventListener('click', () => {
+    const wrap = document.getElementById('webcam-wrap');
+    const hidden = wrap.style.display === 'none';
+    wrap.style.display = hidden ? '' : 'none';
+  });
+
+  // Onboarding
+  document.getElementById('ob-next-1').addEventListener('click', () => goOnboardStep(2));
+  document.getElementById('ob-next-2').addEventListener('click', () => goOnboardStep(3));
+  document.getElementById('ob-start-camera').addEventListener('click', async () => {
+    const ok = await detector.startCamera();
+    if (ok) {
+      document.getElementById('ob-camera-status').textContent = '✅ Camera access granted!';
+      document.getElementById('ob-camera-status').style.color = 'var(--green)';
+    } else {
+      document.getElementById('ob-camera-status').textContent = '❌ Denied — running without camera';
+      document.getElementById('ob-camera-status').style.color = 'var(--red)';
+    }
+  });
+  document.getElementById('ob-finish').addEventListener('click', finishOnboarding);
+  document.getElementById('ob-skip').addEventListener('click', finishOnboarding);
+
+  // Modal close on overlay click
+  document.getElementById('modal-overlay').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal();
+  });
+
+  // Pause on tab blur
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && AppState.settings.pauseOnBlur && AppState.timer.running) {
+      timer.pause('Tab hidden');
+    }
+  });
+
+  // Webcam hide if setting off
+  if (!AppState.settings.showWebcam) {
+    document.getElementById('webcam-wrap').style.display = 'none';
+  }
+}
+
+window.addEventListener('DOMContentLoaded', init);
+
+</script>
+</body>
+</html>

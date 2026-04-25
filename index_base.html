@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>EmoStudy — Emotion-Aware Study Timer</title>
+<meta name="description" content="A Pomodoro study timer that uses your webcam to detect emotional state and adapt your sessions in real time."/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet"/>
+<style>
+%%CSS%%
+</style>
+</head>
+<body>
+
+<!-- LOADING SCREEN -->
+<div id="loading-screen">
+  <div class="loading-logo">🧠</div>
+  <h2>EmoStudy</h2>
+  <p id="loading-msg">Loading AI models…</p>
+  <div class="loading-bar-wrap"><div class="loading-bar" id="loading-bar"></div></div>
+</div>
+
+<!-- ONBOARDING -->
+<div id="onboarding" style="display:none">
+  <div class="onboard-card">
+    <div class="onboard-steps">
+      <div class="onboard-step active"></div>
+      <div class="onboard-step"></div>
+      <div class="onboard-step"></div>
+    </div>
+    <!-- Step 1 -->
+    <div class="onboard-content">
+      <div class="onboard-icon">🎯</div>
+      <h2>Welcome to EmoStudy</h2>
+      <p>This timer watches your face so you don't have to track your focus manually. It detects confusion, fatigue, and boredom — then adapts your session automatically.</p>
+      <div class="onboard-btn-row">
+        <button class="btn btn-primary" id="ob-next-1">Get Started →</button>
+      </div>
+    </div>
+    <!-- Step 2 -->
+    <div class="onboard-content" style="display:none">
+      <div class="onboard-icon">📷</div>
+      <h2>Grant Camera Access</h2>
+      <p>Your video <strong>never leaves your device</strong>. All processing is local using on-device AI. No data is sent to any server.</p>
+      <p id="ob-camera-status" style="margin-top:8px;font-size:.85rem;color:var(--text-dim)">Click below to enable your camera</p>
+      <div class="onboard-btn-row" style="margin-top:16px">
+        <button class="btn btn-primary" id="ob-start-camera">🎥 Enable Camera</button>
+        <button class="btn btn-ghost" id="ob-next-2">Skip →</button>
+      </div>
+    </div>
+    <!-- Step 3 -->
+    <div class="onboard-content" style="display:none">
+      <div class="onboard-icon">⏱️</div>
+      <h2>Set Your Focus Duration</h2>
+      <p>How long is your ideal focus block? You can always change this later in settings.</p>
+      <div class="onboard-duration-row">
+        <label>Focus (min)</label>
+        <input type="number" id="ob-focus-dur" value="25" min="5" max="90"/>
+      </div>
+      <div class="onboard-btn-row">
+        <button class="btn btn-primary" id="ob-finish">🚀 Start Studying</button>
+        <button class="btn btn-ghost" id="ob-skip">Skip</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="app">
+  <!-- HEADER -->
+  <header>
+    <div class="header-brand">
+      <div class="brand-dot"></div>
+      <span>EmoStudy</span>
+      <span id="streak-badge" class="streak-badge" style="display:none">🔥 0</span>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="btn-analytics" title="Analytics">📊</button>
+      <button class="icon-btn" id="btn-settings"  title="Settings">⚙️</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- CENTER PANEL -->
+    <div id="center-panel">
+      <!-- Mode tabs -->
+      <div class="mode-tabs">
+        <button class="mode-tab active" data-mode="focus">Focus</button>
+        <button class="mode-tab"        data-mode="short">Short Break</button>
+        <button class="mode-tab"        data-mode="long">Long Break</button>
+      </div>
+
+      <!-- Timer ring -->
+      <div class="timer-container">
+        <div class="timer-ring-wrap">
+          <svg class="timer-svg" viewBox="0 0 300 300">
+            <circle class="ring-bg"   cx="150" cy="150" r="138"/>
+            <circle class="ring-prog" cx="150" cy="150" r="138"
+              style="stroke-dasharray:867;stroke-dashoffset:0"/>
+          </svg>
+          <div class="timer-inner">
+            <div id="mode-label">Focus</div>
+            <div id="timer-display">25:00</div>
+            <div id="session-label">Session 1 of 4</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Session dots -->
+      <div class="session-dots">
+        <div class="session-dot current"></div>
+        <div class="session-dot"></div>
+        <div class="session-dot"></div>
+        <div class="session-dot"></div>
+      </div>
+
+      <!-- Controls -->
+      <div class="controls">
+        <button class="ctrl-btn" id="btn-reset" title="Reset">↺</button>
+        <button class="ctrl-btn primary" id="btn-play" title="Start">▶</button>
+        <button class="ctrl-btn" id="btn-skip"  title="Skip">⏭</button>
+      </div>
+    </div>
+
+    <!-- EMOTION PANEL -->
+    <div id="emotion-panel">
+      <!-- Webcam feed -->
+      <div class="panel-section">
+        <div class="section-title">Live Feed</div>
+        <div class="webcam-wrap" id="webcam-wrap">
+          <video id="webcam-video" autoplay muted playsinline style="display:none"></video>
+          <div id="webcam-placeholder">
+            <div style="text-align:center;color:var(--text-dim);padding:32px 16px">
+              <div style="font-size:2rem;margin-bottom:8px">📷</div>
+              <div style="font-size:.85rem">Initialising camera…</div>
+            </div>
+          </div>
+          <div class="webcam-status-dot" id="webcam-status-dot" style="display:none"></div>
+          <button class="webcam-toggle" id="webcam-toggle-btn">hide</button>
+        </div>
+      </div>
+
+      <!-- State badge -->
+      <div class="panel-section">
+        <div class="section-title">Detected State</div>
+        <div class="state-badge NO_FACE" id="state-badge">
+          <div class="state-icon">👤</div>
+          <div class="state-info">
+            <div class="state-name">No Face</div>
+            <div class="state-conf">Awaiting camera…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Expression bars -->
+      <div class="panel-section">
+        <div class="section-title">Expression Scores</div>
+        <div class="expr-bars" id="expr-bars">
+          <div class="expr-row"><span class="expr-label">happy</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-happy" style="width:0%"></div></div><span class="expr-pct" id="pct-happy">0%</span></div>
+          <div class="expr-row"><span class="expr-label">neutral</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-neutral" style="width:0%"></div></div><span class="expr-pct" id="pct-neutral">0%</span></div>
+          <div class="expr-row"><span class="expr-label">sad</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-sad" style="width:0%"></div></div><span class="expr-pct" id="pct-sad">0%</span></div>
+          <div class="expr-row"><span class="expr-label">angry</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-angry" style="width:0%"></div></div><span class="expr-pct" id="pct-angry">0%</span></div>
+          <div class="expr-row"><span class="expr-label">fearful</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-fearful" style="width:0%"></div></div><span class="expr-pct" id="pct-fearful">0%</span></div>
+          <div class="expr-row"><span class="expr-label">disgusted</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-disgusted" style="width:0%"></div></div><span class="expr-pct" id="pct-disgusted">0%</span></div>
+          <div class="expr-row"><span class="expr-label">surprised</span><div class="expr-bar-bg"><div class="expr-bar-fill" id="bar-surprised" style="width:0%"></div></div><span class="expr-pct" id="pct-surprised">0%</span></div>
+        </div>
+      </div>
+
+      <!-- Emotion timeline -->
+      <div class="panel-section">
+        <div class="section-title">Session Timeline</div>
+        <div id="timeline-wrap" style="min-height:24px"></div>
+        <div style="display:flex;gap:12px;margin-top:10px;flex-wrap:wrap">
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--green);display:inline-block"></span>Focused</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--yellow);display:inline-block"></span>Confused</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--blue);display:inline-block"></span>Bored</span>
+          <span style="font-size:.7rem;color:var(--text-dim);display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:var(--orange);display:inline-block"></span>Fatigued</span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ANALYTICS SLIDE PANEL -->
+<div class="slide-panel" id="analytics-panel">
+  <div class="slide-panel-header">
+    <h3>📊 Analytics</h3>
+    <button class="icon-btn panel-close-btn">✕</button>
+  </div>
+  <div class="slide-panel-body">
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-val" id="stat-focus-time">0m</div><div class="stat-lbl">Today's Focus</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-sessions">0</div><div class="stat-lbl">Sessions Done</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-streak">0</div><div class="stat-lbl">Focus Streak 🔥</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-today-sessions">0</div><div class="stat-lbl">Today's Sessions</div></div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Emotion Distribution</div>
+      <div style="display:flex;justify-content:center">
+        <canvas id="pie-canvas" width="180" height="180"></canvas>
+      </div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;justify-content:center">
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#3DDC97;display:inline-block"></span>Focused</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#F5C518;display:inline-block"></span>Confused</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#4A9EFF;display:inline-block"></span>Bored</span>
+        <span style="font-size:.75rem;color:var(--text-dim);display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#FF7A45;display:inline-block"></span>Fatigued</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Weekly Focus (minutes)</div>
+      <canvas id="weekly-canvas" width="360" height="140" style="width:100%;border-radius:8px"></canvas>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Recent Sessions</div>
+      <div class="session-history" id="session-history-list">
+        <div style="color:var(--text-dim);font-size:.85rem;text-align:center;padding:24px">No sessions yet — start studying!</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SETTINGS SLIDE PANEL -->
+<div class="slide-panel" id="settings-panel">
+  <div class="slide-panel-header">
+    <h3>⚙️ Settings</h3>
+    <button class="icon-btn panel-close-btn">✕</button>
+  </div>
+  <div class="slide-panel-body">
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Durations (minutes)</div>
+      <div class="setting-row">
+        <div><div class="setting-label">Focus</div></div>
+        <input class="setting-input" id="setting-focus" type="number" min="5" max="90" value="25"/>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Short Break</div></div>
+        <input class="setting-input" id="setting-short" type="number" min="1" max="30" value="5"/>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">Long Break</div></div>
+        <input class="setting-input" id="setting-long" type="number" min="5" max="60" value="15"/>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Behaviour</div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Adaptive Mode</div>
+          <div class="setting-sub">Timer reacts to your emotions</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-adaptive" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Sound Alerts</div>
+          <div class="setting-sub">Tone when a session ends</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-sound" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Show Webcam</div>
+          <div class="setting-sub">Display live camera feed</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-webcam" checked/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Pause on Tab Switch</div>
+          <div class="setting-sub">Auto-pause when tab loses focus</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="toggle-blur"/><span class="toggle-slider"></span></label>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title" style="margin-bottom:12px">Theme</div>
+      <div class="theme-swatches">
+        <div class="theme-swatch active" data-t="midnight" title="Midnight"></div>
+        <div class="theme-swatch"        data-t="forest"   title="Forest"></div>
+        <div class="theme-swatch"        data-t="ember"    title="Ember"></div>
+        <div class="theme-swatch"        data-t="ocean"    title="Ocean"></div>
+      </div>
+    </div>
+
+    <div style="padding-top:8px;border-top:1px solid var(--border)">
+      <button class="btn btn-danger" id="btn-reset-data" style="width:100%">🗑️ Reset All Data</button>
+    </div>
+  </div>
+</div>
+
+<!-- PANEL OVERLAY -->
+<div id="panel-overlay"></div>
+
+<!-- MODAL -->
+<div id="modal-overlay">
+  <div class="modal-card">
+    <div class="modal-icon"></div>
+    <h3></h3>
+    <p></p>
+    <div class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- TOAST NOTIFICATIONS -->
+<div id="notification-container"></div>
+
+<!-- PARTICLE CANVAS -->
+<canvas id="particle-canvas" style="pointer-events:none;position:fixed;inset:0;z-index:7000"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+%%STATE%%
+%%TIMER%%
+%%EMOTION%%
+%%ADAPTIVE%%
+%%UI%%
+%%UTILS%%
+%%MAIN%%
+</script>
+</body>
+</html>
